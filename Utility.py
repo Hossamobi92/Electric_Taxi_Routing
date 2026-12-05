@@ -1,4 +1,5 @@
 import math
+import os
 import TaxiDb
 import requests
 
@@ -23,44 +24,44 @@ def find_taxi(customer_location, customer_destination):
             #find a taxi in 10km range from customer location
             api_response = get_distance(info['location'], customer_location)
             distance = int(api_response['distance'])
-            if distance <= 10:
-                selected_taxi_battery = int(info['battery'])
-                global total_distance_km
-                total_distance_km = int(loc_to_dis_km + distance)  # kms between taxi location => customer location => customer destination
-                enough_to_serve = check_battery_range(total_distance_km, selected_taxi_battery)
-                if enough_to_serve: #check if taxi battery has enough percentage to service the customer
-                    if distance < shortest_distance:
-                        shortest_distance = distance
-                        taxi_to_customer_min = int(api_response['duration'])
-                        global total_duration_min
-                        total_duration_min = loc_to_dis_min + taxi_to_customer_min  # minutes between taxi location => customer location => customer destination
-                        selected_taxi_id = info['Id']
-            else:
-                selected_taxi_id = None
-        return selected_taxi_id
+            if distance > 10:
+                continue  # taxi is too far away - skip it, but keep a taxi that was already selected
+            selected_taxi_battery = int(info['battery'])
+            trip_km = int(loc_to_dis_km + distance)  # kms between taxi location => customer location => customer destination
+            enough_to_serve = check_battery_range(trip_km, selected_taxi_battery)
+            if enough_to_serve and distance < shortest_distance:  # check if taxi battery has enough percentage to service the customer
+                shortest_distance = distance
+                taxi_to_customer_min = int(api_response['duration'])
+                global total_distance_km, total_duration_min
+                total_distance_km = trip_km  # stored only for the selected taxi
+                total_duration_min = loc_to_dis_min + taxi_to_customer_min  # minutes between taxi location => customer location => customer destination
+                selected_taxi_id = info['Id']
+    return selected_taxi_id
 
 
 def get_available_taxis():
     available_taxis = {taxi_id: info for taxi_id, info in TaxiDb.taxi.items() if info['status'] == 'available'}
     return available_taxis
 
+
 def check_battery_range(total_distance_km, battery_status):
     enough_percentage = True
-    energy_consumption = 0.16     # 16,7 - 15,3 kWh/100 km according to VW [1] => mean 16  kWh/100 km => 0.16 per km
-    battery_capacity = 59         # kWh e.g. ID3 pro according to VW
-    battery_percentage_per_km = round((energy_consumption / battery_capacity) * 100, 2) # answer 0.27% for each km e.g. 10km need 2.7%
+    energy_consumption = 0.16  # 16,7 - 15,3 kWh/100 km according to VW [1] => mean 16 kWh/100 km => 0.16 per km
+    battery_capacity = 59  # kWh e.g. ID3 pro according to VW
+    battery_percentage_per_km = round((energy_consumption / battery_capacity) * 100, 2)  # answer 0.27% for each km e.g. 10km need 2.7%
     needed_percentage = math.ceil(total_distance_km * battery_percentage_per_km)
     rest = battery_status - needed_percentage
     if rest <= 15:  # should be enough to drive 40 km to find a charger
         enough_percentage = False
     return enough_percentage
 
+
 def get_distance(origin, destination):
-    url = "hier muss ein Google API Key hinzufügen"
+    url = "https://maps.googleapis.com/maps/api/distancematrix/json"
     params = {
         'origins': origin,
         'destinations': destination,
-        'key': "hier muss ein Key hinzufügen"
+        'key': os.environ.get("GOOGLE_MAPS_API_KEY", "")  # set your own key as environment variable
     }
     response = requests.get(url, params=params)
     data = response.json()
@@ -77,6 +78,7 @@ def get_distance(origin, destination):
             return {'distance': "No distance data available", 'duration': "No duration data available"}
     else:
         return {'distance': "API request error", 'duration': "API request error"}
+
 
 def find_nearst_charger(taxi_location):
     shortest_distance = float('inf')
