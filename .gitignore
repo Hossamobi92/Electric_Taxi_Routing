@@ -1,0 +1,11 @@
+# IDE files
+.idea/
+*.iml
+*.eml
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Secrets
+.env
